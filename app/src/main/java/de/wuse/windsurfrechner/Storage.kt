@@ -30,6 +30,13 @@ class Storage(context: Context) {
     fun windUnit(): WindUnit = enumOr(prefs.getString("windeinheit", null), WindUnit.KNOTEN)
     fun sailType(): SailType = enumOr(prefs.getString("segeltyp", null), SailType.OHNE_CAMBER)
 
+    fun gustsEnabled(): Boolean = prefs.getBoolean("boeenAn", false)
+    fun gustKnots(): Float = prefs.getFloat("boeen", 25f)
+
+    fun saveGusts(enabled: Boolean, gust: Float) {
+        prefs.edit().putBoolean("boeenAn", enabled).putFloat("boeen", gust).apply()
+    }
+
     fun saveCalculator(weight: Float, wind: Float, level: Level, unit: WindUnit, sailType: SailType) {
         prefs.edit()
             .putFloat("gewicht", weight)

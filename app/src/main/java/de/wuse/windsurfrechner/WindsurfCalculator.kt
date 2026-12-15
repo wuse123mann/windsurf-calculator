@@ -84,6 +84,13 @@ data class CalculationResult(
     val windKmh: Double,
     val windMs: Double,
     val hints: List<Hint>,
+    /** Böen (kn), falls angegeben. */
+    val gustKn: Double? = null,
+    /** Wind, mit dem das Segel gerechnet wurde (bei Böen zwischen Grundwind und Böe). */
+    val effectiveKn: Double = 0.0,
+    /** Segel, wenn man nur den Grundwind bzw. nur die Böen betrachtet. */
+    val sailLullM2: Double? = null,
+    val sailGustM2: Double? = null,
 )
 
 object WindsurfCalculator {
@@ -122,6 +129,19 @@ object WindsurfCalculator {
         "frische Brise", "starker Wind", "steifer Wind", "stürmischer Wind", "Sturm",
         "schwerer Sturm", "orkanartiger Sturm", "Orkan",
     )
+
+    /**
+     * Anteil der Böen, der in die Segelwahl eingeht. Bei böigem Wind riggt man für den
+     * Grundwind plus etwa ein Viertel der Böenspitze: groß genug, um in den Löchern zu
+     * gleiten, klein genug, um die Böen noch zu kontrollieren.
+     * Beispiel 20 kn mit Böen bis 33 kn → gerechnet mit gut 23 kn.
+     */
+    const val GUST_SHARE = 0.25
+
+    fun effectiveWind(windKnots: Double, gustKnots: Double?): Double {
+        val extra = ((gustKnots ?: windKnots) - windKnots).coerceAtLeast(0.0)
+        return windKnots + GUST_SHARE * extra
+    }
 
     fun rawSail(weightKg: Double, windKnots: Double): Double =
         SAIL_K * weightKg / windKnots.coerceAtLeast(1.0).pow(SAIL_EXP)
@@ -179,11 +199,15 @@ object WindsurfCalculator {
         windKnots: Double,
         level: Level,
         sailType: SailType = SailType.OHNE_CAMBER,
+        gustKnots: Double? = null,
     ): CalculationResult {
         val weight = weightKg.coerceIn(MIN_WEIGHT, MAX_WEIGHT)
         val wind = windKnots.coerceIn(MIN_WIND, MAX_WIND)
+        val gust = gustKnots?.takeIf { it > wind + 0.5 }
+        // Segel für den „gefühlten“ Wind, Board für den Grundwind (damit man in Löchern gleitet)
+        val sailWind = effectiveWind(wind, gust).coerceIn(MIN_WIND, MAX_WIND)
 
-        val sail = sailSize(weight, wind, level, sailType)
+        val sail = sailSize(weight, sailWind, level, sailType)
         val sailUpper = min(MAX_SAIL, level.maxSail(weight)).coerceAtLeast(MIN_SAIL)
         val volume = boardVolume(weight, wind, level)
         val type = boardType(volume, weight, level)
@@ -211,7 +235,11 @@ object WindsurfCalculator {
             beaufortName = beaufortName(bft),
             windKmh = wind * 1.852,
             windMs = wind * 0.5144,
-            hints = hints(weight, wind, level, sailType),
+            hints = hints(weight, wind, level, sailType, gust),
+            gustKn = gust,
+            effectiveKn = sailWind,
+            sailLullM2 = gust?.let { sailSize(weight, wind, level, sailType) },
+            sailGustM2 = gust?.let { sailSize(weight, it.coerceIn(MIN_WIND, MAX_WIND), level, sailType) },
         )
     }
 
@@ -227,9 +255,28 @@ object WindsurfCalculator {
         )
     }
 
-    private fun hints(weight: Double, wind: Double, level: Level, sailType: SailType): List<Hint> {
+    private fun hints(
+        weight: Double,
+        wind: Double,
+        level: Level,
+        sailType: SailType,
+        gust: Double? = null,
+    ): List<Hint> {
         val list = mutableListOf<Hint>()
-        val raw = rawSail(weight, wind)
+        val raw = rawSail(weight, effectiveWind(wind, gust))
+        val top = gust ?: wind
+
+        if (gust != null) {
+            val spread = gust - wind
+            if (spread >= 12 || gust >= wind * 1.6) list += Hint(
+                "Sehr böig (+${spread.roundToInt()} kn). Lieber das kleinere Segel, mehr Downhaul und " +
+                    "ein Board mit genug Volumen, damit du in den Löchern nicht absäufst.", false,
+            ) else list += Hint(
+                "Das Segel ist für etwa ${effectiveWind(wind, gust).roundToInt()} kn gerechnet – zwischen " +
+                    "Grundwind und Böen. Das Board passt zum Grundwind, damit du auch in den Löchern gleitest.",
+                false,
+            )
+        }
 
         if (wind < 10 && level != Level.EINSTEIGER) list += Hint(
             "Unter etwa 10 Knoten kommt man kaum ins Gleiten. Dafür braucht es ein sehr großes " +
@@ -248,15 +295,16 @@ object WindsurfCalculator {
             "Selbst 2,5 m² sind hier eigentlich zu viel. Das ist Wind für Leichtgewichte und Profis.",
             true,
         )
-        if (level == Level.EINSTEIGER && wind > 12) list += Hint(
+        if (level == Level.EINSTEIGER && top > 12) list += Hint(
             "Für Einsteiger ist das zu viel Wind. Ideal zum Lernen sind 5–12 Knoten – am besten " +
                 "mit Surflehrer oder an einem ruhigeren Tag.", true,
         )
-        if (level == Level.AUFSTEIGER && wind > 22) list += Hint(
+        if (level == Level.AUFSTEIGER && top > 22) list += Hint(
             "Ganz schön viel Wind für Aufsteiger – nur bei auflandigem Wind und nicht allein.", true,
         )
-        if (wind >= 34) list += Hint(
-            "Sturm! Nur für sehr erfahrene Surfer, nie allein und nie bei ablandigem Wind.", true,
+        if (top >= 34) list += Hint(
+            (if (gust != null && wind < 34) "Sturmböen! " else "Sturm! ") +
+                "Nur für sehr erfahrene Surfer, nie allein und nie bei ablandigem Wind.", true,
         )
         if (sailType == SailType.CAMBER && (level == Level.EINSTEIGER || level == Level.AUFSTEIGER)) {
             list += Hint(
@@ -264,7 +312,7 @@ object WindsurfCalculator {
                     "Zum Lernen ist ein Segel ohne Camber meist die bessere Wahl.", false,
             )
         }
-        if (list.none { it.isWarning }) list += Hint(
+        if (gust == null && list.none { it.isWarning }) list += Hint(
             "Bei böigem Wind lieber eine Nummer kleiner, bei konstantem Wind eher größer wählen.", false,
         )
         return list

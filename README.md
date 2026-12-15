@@ -39,6 +39,9 @@ Slowenien, Istrien, Ungarn inkl. Balaton). Die Ortssuche nutzt den Geocoder von 
   Abgeglichen mit einer üblichen Segeltabelle (80 kg: 10 kn 8,5 m², 12 kn 7,5 m²,
   16 kn 6,0 m², 20 kn 4,7 m², 25 kn 4,0 m²) und dem Praxiswert 108 kg / 15 kn / 8 m².
   Ein- und Aufsteiger: Obergrenze nach surf-Magazin (z. B. 75–90 kg: 5,0–6,2 m²).
+- **Böen (optional):** Segel für Grundwind + ¼ der Böenspitze (20 kn mit Böen bis 33 kn →
+  gerechnet mit gut 23 kn), Board für den Grundwind. Zusätzlich zeigt die App die Segelgröße
+  nur für den Grundwind und nur für die Böen.
 - **Camber-Segel:** 5 % kleiner als ohne Camber bei gleicher Zugkraft
   (z. B. 8,2 m² ohne Camber ≈ 7,8 m² mit Camber); Finne richtet sich nach der Zugkraft.
 - **Board:**

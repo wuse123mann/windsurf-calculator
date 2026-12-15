@@ -239,10 +239,7 @@ object Advisor {
         Level.PROFI -> 40.0
     }
 
-    fun effectiveWind(h: Hour): Double {
-        val gustExtra = ((h.gustKn ?: h.windKn) - h.windKn).coerceAtLeast(0.0)
-        return h.windKn + 0.2 * gustExtra
-    }
+    fun effectiveWind(h: Hour): Double = WindsurfCalculator.effectiveWind(h.windKn, h.gustKn)
 
     fun recommend(h: Hour, s: SpotSettings, quiver: Quiver = Quiver()): HourRec {
         val eff = effectiveWind(h)

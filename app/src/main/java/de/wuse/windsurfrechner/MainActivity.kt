@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -165,9 +166,15 @@ fun App(storage: Storage, openSpotId: String?, onSpotOpened: () -> Unit) {
     var windUnit by rememberSaveable { mutableStateOf(storage.windUnit()) }
     var sailType by rememberSaveable { mutableStateOf(storage.sailType()) }
 
+    var gustsOn by rememberSaveable { mutableStateOf(storage.gustsEnabled()) }
+    var gust by rememberSaveable { mutableFloatStateOf(maxOf(storage.gustKnots(), storage.windKnots())) }
+
     LaunchedEffect(weight, wind, level, windUnit, sailType) {
         storage.saveCalculator(weight, wind, level, windUnit, sailType)
     }
+    LaunchedEffect(gustsOn, gust) { storage.saveGusts(gustsOn, gust) }
+    // Böen können nicht schwächer sein als der Grundwind
+    LaunchedEffect(wind) { if (gust < wind) gust = wind }
 
     // ----- Spots, Alarm, Material (Premium) -----
     val spots = remember { mutableStateListOf<Spot>().apply { addAll(storage.loadSpots()) } }
@@ -242,8 +249,11 @@ fun App(storage: Storage, openSpotId: String?, onSpotOpened: () -> Unit) {
 
     when (val screen = backStack.last()) {
         Screen.Main -> {
-            val result = remember(weight, wind, level, sailType) {
-                WindsurfCalculator.calculate(weight.toDouble(), wind.toDouble(), level, sailType)
+            val result = remember(weight, wind, level, sailType, gustsOn, gust) {
+                WindsurfCalculator.calculate(
+                    weight.toDouble(), wind.toDouble(), level, sailType,
+                    gustKnots = if (gustsOn) gust.toDouble() else null,
+                )
             }
             val table = remember(weight, level, sailType) {
                 WindsurfCalculator.table(weight.toDouble(), level, sailType)
@@ -322,7 +332,7 @@ fun App(storage: Storage, openSpotId: String?, onSpotOpened: () -> Unit) {
                                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         WindUnitPicker(windUnit) { windUnit = it }
                                         NumberInput(
-                                            title = "Windstärke",
+                                            title = if (gustsOn) "Grundwind" else "Windstärke",
                                             unit = windUnit.label,
                                             value = windUnit.fromKnots(wind.toDouble()).toFloat(),
                                             min = windUnit.min.toFloat(),
@@ -331,6 +341,17 @@ fun App(storage: Storage, openSpotId: String?, onSpotOpened: () -> Unit) {
                                             supporting = "${wind.toDouble().de(0)} kn · ${result.windKmh.de(0)} km/h · " +
                                                 "${result.windMs.de(1)} m/s · ${result.beaufort} Bft (${result.beaufortName})",
                                         )
+                                        GustInput(
+                                            enabled = gustsOn,
+                                            onToggle = { on ->
+                                                gustsOn = on
+                                                if (on && gust <= wind) gust = (wind + 5f).coerceAtMost(MAX_GUST_KN)
+                                            },
+                                            gustKn = gust,
+                                            windKn = wind,
+                                            unit = windUnit,
+                                            onChange = { gust = it },
+                                        )
                                     }
                                     LevelPicker(level) { level = it }
                                     SailTypePicker(sailType) { sailType = it }
@@ -338,6 +359,7 @@ fun App(storage: Storage, openSpotId: String?, onSpotOpened: () -> Unit) {
                             }
 
                             ResultCards(result, sailType)
+                            if (result.gustKn != null) GustCard(result)
 
                             if (unlocked) MyGearCard(quiver, result.sailM2, result.volumeL)
 
@@ -420,6 +442,67 @@ private fun Header() {
                 "Segelgröße, Wind-Umrechner, Spots & Wind-Alarm",
                 color = Color.White.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+private const val MAX_GUST_KN = 60f
+
+@Composable
+private fun GustInput(
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    gustKn: Float,
+    windKn: Float,
+    unit: WindUnit,
+    onChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Böen", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Wind böig? Maximale Böe angeben",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = enabled, onCheckedChange = onToggle)
+        }
+        if (enabled) {
+            val minU = unit.fromKnots(windKn.toDouble()).toFloat()
+            val maxU = unit.fromKnots(MAX_GUST_KN.toDouble()).toFloat()
+            NumberInput(
+                title = "Böen bis",
+                unit = unit.label,
+                value = unit.fromKnots(gustKn.toDouble()).toFloat().coerceIn(minU, maxU),
+                min = minU.toInt().toFloat(),
+                max = (maxU + 0.999f).toInt().toFloat(),
+                onChange = { onChange(unit.toKnots(it.toDouble()).toFloat().coerceIn(windKn, MAX_GUST_KN)) },
+                supporting = "${gustKn.toDouble().de(0)} kn · ${(gustKn * 1.852).toDouble().de(0)} km/h · " +
+                    "${WindsurfCalculator.beaufort(gustKn.toDouble())} Bft · " +
+                    "+${(gustKn - windKn).toDouble().de(0)} kn über dem Grundwind",
+            )
+        }
+    }
+}
+
+@Composable
+private fun GustCard(r: CalculationResult) {
+    val gust = r.gustKn ?: return
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Böiger Wind", style = MaterialTheme.typography.titleMedium)
+            DetailRow("Gerechnet mit", "${r.effectiveKn.de(1)} kn")
+            HorizontalDivider()
+            r.sailLullM2?.let { DetailRow("Nur Grundwind", "${it.de()} m²") }
+            HorizontalDivider()
+            r.sailGustM2?.let { DetailRow("Nur Böen (${gust.de(0)} kn)", "${it.de()} m²") }
+            Text(
+                "Empfehlung liegt dazwischen: in den Böen noch kontrollierbar, in den Löchern noch genug Zug.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

@@ -29,6 +29,28 @@ class WindsurfCalculatorTest {
     }
 
     @Test
+    fun boeenVerkleinernDasSegel() {
+        // 108 kg, 20 kn mit Böen bis 33 kn
+        val konstant = WindsurfCalculator.calculate(108.0, 20.0, Level.FORTGESCHRITTEN)
+        val boeig = WindsurfCalculator.calculate(108.0, 20.0, Level.FORTGESCHRITTEN, gustKnots = 33.0)
+        assertEquals(23.25, boeig.effectiveKn, 0.001)
+        assertTrue(boeig.sailM2 < konstant.sailM2)
+        assertEquals(5.7, boeig.sailM2, 0.001)
+        assertEquals(konstant.sailM2, boeig.sailLullM2!!, 0.001)
+        assertTrue(boeig.sailGustM2!! < boeig.sailM2)
+        // Board bleibt beim Grundwind
+        assertEquals(konstant.volumeL, boeig.volumeL)
+    }
+
+    @Test
+    fun boeenGleichGrundwindAendernNichts() {
+        val ohne = WindsurfCalculator.calculate(80.0, 18.0, Level.FORTGESCHRITTEN)
+        val mit = WindsurfCalculator.calculate(80.0, 18.0, Level.FORTGESCHRITTEN, gustKnots = 18.0)
+        assertEquals(ohne.sailM2, mit.sailM2, 0.001)
+        assertEquals(null, mit.gustKn)
+    }
+
+    @Test
     fun segelWieInUeblichenTabellen() {
         // Referenztabelle 80 kg: 10 kn 8,5 m², 25 kn 4,0 m²
         assertEquals(8.5, WindsurfCalculator.sailSize(80.0, 10.0, Level.FORTGESCHRITTEN), 0.001)
